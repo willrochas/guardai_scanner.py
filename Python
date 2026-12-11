@@ -1,0 +1,109 @@
+import os
+import re
+import json
+import sys
+from datetime import datetime
+
+class GuardAIAgent:
+    def __init__(self):
+        self.name = "GuardAI - Especialista em AppSec"
+        # Base de conhecimento: Fundamentos de Segurança (OWASP Top 10 & Boas Práticas)
+        self.knowledge_base = {
+            "HARDCODED_SECRET": {
+                "owasp": "A07:2021 - Identification and Authentication Failures",
+                "severidade": "CRÍTICA",
+                "descricao": "Credenciais, chaves de API ou senhas expostas diretamente no código-fonte.",
+                "remediacao": "Utilize variáveis de ambiente (.env) ou cofres de segredos (AWS Secrets Manager, HashiCorp Vault)."
+            },
+            "SQL_INJECTION": {
+                "owasp": "A03:2021 - Injection",
+                "severidade": "CRÍTICA",
+                "descricao": "Concatenação direta de entradas de usuário em consultas SQL, permitindo manipulação do banco de dados.",
+                "remediacao": "Utilize consultas parametrizadas (Prepared Statements) ou ORMs seguros."
+            },
+            "XSS_VULNERABILITY": {
+                "owasp": "A03:2021 - Injection (Cross-Site Scripting)",
+                "severidade": "ALTA",
+                "descricao": "Renderização de dados não sanitizados no front-end, permitindo execução de scripts maliciosos.",
+                "remediacao": "Aplique sanitização/escaping nas saídas HTML e configure cabeçalhos Content-Security-Policy (CSP)."
+            },
+            "INSECURE_DESERIALIZATION": {
+                "owasp": "A08:2021 - Software and Data Integrity Failures",
+                "severidade": "ALTA",
+                "descricao": "Uso de funções inseguras como eval(), exec() ou pickle.loads() em dados não confiáveis.",
+                "remediacao": "Substitua por formatos seguros de serialização de dados, como JSON (json.loads)."
+            },
+            "WEAK_CRYPTO": {
+                "owasp": "A02:2021 - Cryptographic Failures",
+                "severidade": "MÉDIA",
+                "descricao": "Uso de algoritmos de hash obsoletos e vulneráveis a colisões (MD5 ou SHA-1).",
+                "remediacao": "Utilize algoritmos modernos como SHA-256 para integridade e bcrypt/Argon2 para senhas."
+            }
+        }
+
+        # Regras da Extensão de Segurança Personalizada (Regex SAST)
+        self.security_rules = [
+            ("HARDCODED_SECRET", r"(?i)(api_key|secret_key|password|passwd|token)\s*=\s*['\"][a-zA-Z0-9_\-]{8,}['\"]"),
+            ("SQL_INJECTION", r"(?i)(SELECT|INSERT|UPDATE|DELETE).*(\+|%s|\{.*\}).*(FROM|INTO|WHERE)"),
+            ("XSS_VULNERABILITY", r"(?i)(innerHTML\s*=|document\.write\(|dangerouslySetInnerHTML)"),
+            ("INSECURE_DESERIALIZATION", r"(?i)\b(eval|exec|pickle\.loads)\s*\("),
+            ("WEAK_CRYPTO", r"(?i)\b(hashlib\.md5|hashlib\.sha1|MD5|SHA1)\b")
+        ]
+
+    def scan_file(self, filepath):
+        findings = []
+        try:
+            with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+                lines = f.readlines()
+                for line_num, line in enumerate(lines, start=1):
+                    for vuln_type, pattern in self.security_rules:
+                        if re.search(pattern, line):
+                            kb_info = self.knowledge_base[vuln_type]
+                            findings.append({
+                                "arquivo": filepath,
+                                "linha": line_num,
+                                "tipo": vuln_type,
+                                "severidade": kb_info["severidade"],
+                                "owasp": kb_info["owasp"],
+                                "trecho": line.strip(),
+                                "descricao": kb_info["descricao"],
+                                "remediacao": kb_info["remediacao"]
+                            })
+        except Exception as e:
+            print(f"[ERRO] Falha ao analisar {filepath}: {e}")
+        return findings
+
+    def scan_directory(self, target_dir):
+        all_findings = []
+        supported_ext = (".py", ".js", ".ts", ".php", ".java", ".env", ".yml", ".json")
+        for root, _, files in os.walk(target_dir):
+            for file in files:
+                if file.endswith(supported_ext) and file != "guardai_scanner.py":
+                    full_path = os.path.join(root, file)
+                    all_findings.extend(self.scan_file(full_path))
+        return all_findings
+
+    def generate_report(self, findings):
+        print("=" * 65)
+        print(f"🛡️  RELATÓRIO DE ANÁLISE DE VULNERABILIDADES - {self.name}")
+        print(f"📅 Data da Análise: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}")
+        print("=" * 65)
+
+        if not findings:
+            print("\n✅ Nenhuma vulnerabilidade conhecida foi detectada nos arquivos analisados.")
+            return
+
+        print(f"\n⚠️  Total de vulnerabilidades encontradas: {len(findings)}\n")
+        for idx, item in enumerate(findings, start=1):
+            print(f"[{idx}] {item['tipo']} | Severidade: {item['severidade']}")
+            print(f"    • Referência : {item['owasp']}")
+            print(f"    • Local      : {item['arquivo']} (Linha {item['linha']})")
+            print(f"    • Código     : {item['trecho']}")
+            print(f"    • Risco      : {item['descricao']}")
+            print(f"    • Correção   : {item['remediacao']}\n")
+
+if __name__ == "__main__":
+    target = sys.argv[1] if len(sys.argv) > 1 else "."
+    agent = GuardAIAgent()
+    resultados = agent.scan_directory(target)
+    agent.generate_report(resultados)
